@@ -37,6 +37,16 @@ probe() {
     fail=1
     return
   fi
+  if [[ -n "${REJECT_CODES:-}" ]]; then
+    local rejected
+    for rejected in $REJECT_CODES; do
+      if [[ "$code" == "$rejected" ]]; then
+        echo "FAIL  $name  $url  HTTP $code  $snippet"
+        fail=1
+        return
+      fi
+    done
+  fi
   local note=""
   if [[ "$snippet" == *"Just a moment"* || "$snippet" == *"cf-challenge"* || "$snippet" == *"challenge-platform"* ]]; then
     note=" (bot challenge; origin not confirmed from this client)"
@@ -47,15 +57,40 @@ probe() {
 echo "Contact form endpoint health (no real submission)"
 echo "Checked: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
+root="$(cd "$(dirname "$0")/.." && pwd)"
+html="$root/contact.html"
+web3_key="$(sed -n 's/.*data-web3forms-key="\([^"]*\)".*/\1/p' "$html" | head -1)"
+formspree_id="$(sed -n 's/.*data-formspree-id="\([^"]*\)".*/\1/p' "$html" | head -1)"
+if [[ "$formspree_id" =~ /f/([A-Za-z0-9]+) ]]; then
+  formspree_id="${BASH_REMATCH[1]}"
+fi
+
+# Web3Forms has one submit URL for every form. Posting the live access key
+# would email the inbox, so this probe uses a fake key, a filled botcheck,
+# and a [health-check] subject. A 4xx JSON body means the API answered.
+if [[ -z "$web3_key" || ${#web3_key} -lt 8 ]]; then
+  echo "FAIL  Web3Forms  data-web3forms-key is missing in contact.html"
+  fail=1
+else
+  echo "OK    Web3Forms key is set in contact.html (live key is not submitted)"
+fi
 probe "Web3Forms" "https://api.web3forms.com/submit" \
   -X POST \
   -H 'Content-Type: application/json' \
   -H 'Accept: application/json' \
   --data '{"access_key":"00000000-0000-0000-0000-000000000000","botcheck":"health-check","subject":"[health-check] do not deliver","email":"health-check@example.com","message":"automated uptime probe, discard"}'
 
-probe "Formspree" "https://formspree.io/f/healthcheckinvalid" \
-  -H 'Accept: application/json' \
-  -X GET
+# GET on the configured Formspree form. A live form answers 405
+# "Please submit POST request." A missing id answers 404. Neither creates a submission.
+if [[ -z "$formspree_id" || ! "$formspree_id" =~ ^[A-Za-z0-9]+$ ]]; then
+  echo "FAIL  Formspree  data-formspree-id is missing in contact.html"
+  fail=1
+else
+  REJECT_CODES="404" probe "Formspree" "https://formspree.io/f/${formspree_id}" \
+    -H 'Accept: application/json' \
+    -X GET
+  REJECT_CODES=""
+fi
 
 probe "FormSubmit" "https://formsubmit.co/ajax/11abbf3c0c0bb9e3ea5676d616ab985a" \
   -H 'Accept: application/json' \
