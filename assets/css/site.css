@@ -588,6 +588,9 @@ p:last-child { margin-bottom: 0; }
   border-radius: 3px;
 }
 .form-error.is-visible { display: block; }
+.form-error a { font-weight: 700; text-decoration: underline; }
+.form-success,
+.form-error { scroll-margin-top: 96px; scroll-margin-bottom: 120px; }
 
 /* 404 */
 .page-404 { text-align: center; padding: 48px 16px 72px; }

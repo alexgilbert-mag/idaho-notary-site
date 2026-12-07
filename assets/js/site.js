@@ -41,14 +41,4 @@
     for (var k = 0; k < bgs.length; k++) loadBg(bgs[k]);
   }
 
-  // Contact form posts to FormSubmit (https://formsubmit.co), which emails
-  // admin@mag-idaho.com and redirects back here with ?sent=1.
-  var form = document.getElementById("contact-form");
-  if (form && /[?&]sent=1\b/.test(window.location.search)) {
-    var ok = form.querySelector(".form-success");
-    if (ok) {
-      ok.textContent = "Thanks! Your message was sent. We'll get back to you as soon as possible.";
-      ok.classList.add("is-visible");
-    }
-  }
 })();
