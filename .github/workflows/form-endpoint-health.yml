@@ -1,0 +1,65 @@
+name: Form endpoint health
+
+on:
+  schedule:
+    # Every six hours. Does not run on pull requests, so a down fallback
+    # cannot block a merge. Run it by hand from the Actions tab as well.
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Probe form endpoints
+        id: probe
+        run: |
+          set +e
+          bash scripts/form-health-check.sh > "$RUNNER_TEMP/form-health.txt" 2>&1
+          code=$?
+          cat "$RUNNER_TEMP/form-health.txt"
+          {
+            echo "### Contact form endpoint health"
+            echo
+            echo '```'
+            cat "$RUNNER_TEMP/form-health.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$code"
+
+      - name: Open or update an issue
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          title="[health-check] Contact form endpoint is down"
+          report="$(cat "$RUNNER_TEMP/form-health.txt")"
+          body=$(cat <<EOF
+          The scheduled contact-form health check failed. This run did not submit the form.
+
+          \`\`\`
+          $report
+          \`\`\`
+
+          What this means:
+          - Web3Forms (\`https://api.web3forms.com/submit\`) is the primary, once \`data-web3forms-key\` is set in \`contact.html\`.
+          - Formspree is the second provider, once \`data-formspree-id\` is set.
+          - FormSubmit (\`https://formsubmit.co/ajax/11abbf3c0c0bb9e3ea5676d616ab985a\`) is the last resort and already points at admin@mag-idaho.com.
+          - A failure here is an endpoint that timed out or returned HTTP 5xx (including Cloudflare 521). Visitors who hit a total failure are asked to call or text (208) 901-8995, and the form keeps what they typed.
+
+          Workflow: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          EOF
+          )
+          existing="$(gh issue list --state open --limit 20 --search "in:title health-check Contact form endpoint is down" --json number --jq '.[0].number')"
+          if [ -n "$existing" ] && [ "$existing" != "null" ]; then
+            gh issue comment "$existing" --body "$body"
+          else
+            gh issue create --title "$title" --body "$body"
+          fi
